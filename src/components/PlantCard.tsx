@@ -19,7 +19,9 @@ export const PlantCard: React.FC<Props> = ({
   onDelete,
   onToggleFavorite,
 }) => {
-  const coverImage = plant.images.find((img) => img.isCover)?.dataUrl || plant.images[0]?.dataUrl;
+  const coverImgObj = plant.images.find((img) => img.isCover) || plant.images[0];
+  const coverImage = coverImgObj?.dataUrl;
+  const focusPos = coverImgObj?.focusPosition || 'center';
 
   const handleCardClick = (e: React.MouseEvent) => {
     // If any modal is currently open or was dismissed in the last 600ms, swallow the ghost click completely
@@ -78,6 +80,7 @@ export const PlantCard: React.FC<Props> = ({
             src={coverImage}
             alt={plant.name}
             loading="lazy"
+            style={{ objectPosition: focusPos }}
             className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
           />
         ) : (

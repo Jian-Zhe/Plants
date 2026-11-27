@@ -183,17 +183,22 @@ export async function deletePlant(id: string, userUid?: string | null): Promise<
   }
 }
 
-// Helper to deduplicate image arrays
+// Helper to deduplicate image arrays and guarantee image IDs
 function deduplicateImages(images?: PlantItem['images']): PlantItem['images'] {
   if (!images || !Array.isArray(images)) return [];
   const seen = new Set<string>();
   const res: PlantItem['images'] = [];
-  for (const img of images) {
+  for (let idx = 0; idx < images.length; idx++) {
+    const img = images[idx];
     if (!img || !img.dataUrl) continue;
-    const key = img.id || img.dataUrl.slice(0, 100);
+    const imgId = img.id || `img-${idx}-${Math.random().toString(36).substr(2, 6)}`;
+    const key = imgId || img.dataUrl.slice(0, 100);
     if (!seen.has(key)) {
       seen.add(key);
-      res.push(img);
+      res.push({
+        ...img,
+        id: imgId,
+      });
     }
   }
   return res;

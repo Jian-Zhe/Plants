@@ -29,6 +29,7 @@ interface Props {
   onEdit: (plant: PlantItem) => void;
   onDelete: (id: string) => void;
   onToggleFavorite: (plant: PlantItem) => void;
+  onSave?: (plant: PlantItem) => void;
 }
 
 export const PlantDetailModal: React.FC<Props> = ({
@@ -38,6 +39,7 @@ export const PlantDetailModal: React.FC<Props> = ({
   onEdit,
   onDelete,
   onToggleFavorite,
+  onSave,
 }) => {
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [copiedShare, setCopiedShare] = useState(false);
@@ -116,6 +118,56 @@ export const PlantDetailModal: React.FC<Props> = ({
             </div>
           </div>
         );
+    }
+  };
+
+  const handleSetCoverInDetail = (imgId: string) => {
+    if (!plant || !onSave) return;
+    const updatedImages = plant.images.map((img, idx) => ({
+      ...img,
+      id: img.id || `img-${idx}`,
+      isCover: (img.id || `img-${idx}`) === imgId,
+    }));
+    onSave({
+      ...plant,
+      images: updatedImages,
+      updatedAt: new Date().toISOString(),
+    });
+  };
+
+  const handleSetFocusInDetail = (imgId: string, focusPosition: string) => {
+    if (!plant || !onSave) return;
+    const updatedImages = plant.images.map((img, idx) =>
+      (img.id || `img-${idx}`) === imgId ? { ...img, focusPosition } : img
+    );
+    onSave({
+      ...plant,
+      images: updatedImages,
+      updatedAt: new Date().toISOString(),
+    });
+  };
+
+  const handleDeletePhotoInDetail = (imgId: string) => {
+    if (!plant || !onSave) return;
+    if (plant.images.length <= 1) {
+      if (!window.confirm('此為這株植物唯一的照片，確定要刪除嗎？')) return;
+    } else {
+      if (!window.confirm('確定要刪除這張照片嗎？')) return;
+    }
+
+    const updatedImages = plant.images.filter((img, idx) => (img.id || `img-${idx}`) !== imgId);
+    if (updatedImages.length > 0 && !updatedImages.some((img) => img.isCover)) {
+      updatedImages[0] = { ...updatedImages[0], isCover: true };
+    }
+
+    onSave({
+      ...plant,
+      images: updatedImages,
+      updatedAt: new Date().toISOString(),
+    });
+
+    if (activeImageIndex >= updatedImages.length) {
+      setActiveImageIndex(Math.max(0, updatedImages.length - 1));
     }
   };
 
@@ -216,18 +268,33 @@ export const PlantDetailModal: React.FC<Props> = ({
           {/* Top Hero: Images + Names */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
             {/* Gallery */}
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               <div className="relative aspect-4/3 w-full rounded-2xl overflow-hidden bg-stone-950 border border-stone-800">
                 {currentImage ? (
                   <img
                     src={currentImage.dataUrl}
                     alt={plant.name}
-                    className="w-full h-full object-cover"
+                    style={{ objectPosition: currentImage.focusPosition || 'center' }}
+                    className="w-full h-full object-cover transition-all"
                   />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center text-stone-600 text-sm">
                     尚無照片
                   </div>
+                )}
+
+                {/* Cover badge on top left */}
+                {currentImage?.isCover && (
+                  <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-bold shadow">
+                    ⭐ 封面主圖
+                  </span>
+                )}
+
+                {/* Focus Position label badge */}
+                {currentImage?.focusPosition && currentImage.focusPosition !== 'center' && (
+                  <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-black/70 text-amber-300 text-[10px] font-mono shadow">
+                    {currentImage.focusPosition === 'top' ? '⬆ 頂部對齊' : currentImage.focusPosition === 'bottom' ? '⬇ 底部對齊' : currentImage.focusPosition === 'left' ? '⬅ 左側對齊' : '➡ 右側對齊'}
+                  </span>
                 )}
 
                 {/* Multiple Images Navigation Controls */}
@@ -253,12 +320,58 @@ export const PlantDetailModal: React.FC<Props> = ({
                     >
                       <ChevronRight className="w-4 h-4" />
                     </button>
-                    <div className="absolute bottom-2 right-2 px-2 py-0.5 rounded-full bg-black/70 text-[10px] text-white">
+                    <div className="absolute bottom-2 right-2 px-2 py-0.5 rounded-full bg-black/70 text-[10px] text-white font-mono">
                       {activeImageIndex + 1} / {plant.images.length}
                     </div>
                   </>
                 )}
               </div>
+
+              {/* Photo Management Control Bar on active photo */}
+              {currentImage && onSave && (
+                <div className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-xl bg-stone-950 border border-stone-800 text-xs">
+                  <div className="flex items-center gap-1.5">
+                    {!currentImage.isCover ? (
+                      <button
+                        type="button"
+                        onClick={() => handleSetCoverInDetail(currentImage.id || `img-${activeImageIndex}`)}
+                        className="px-2.5 py-1 rounded-lg bg-emerald-950 hover:bg-emerald-900 border border-emerald-700/60 text-emerald-300 font-semibold transition cursor-pointer text-[11px]"
+                      >
+                        ⭐ 設為主圖
+                      </button>
+                    ) : (
+                      <span className="px-2 py-1 rounded-lg bg-emerald-950 text-emerald-400 font-bold border border-emerald-700 text-[11px]">
+                        ✓ 已是主圖
+                      </span>
+                    )}
+
+                    <div className="flex items-center gap-1 bg-stone-900 px-2 py-0.5 rounded-lg border border-stone-800">
+                      <span className="text-[10px] text-stone-400">焦點對齊:</span>
+                      <select
+                        value={currentImage.focusPosition || 'center'}
+                        onChange={(e) => handleSetFocusInDetail(currentImage.id || `img-${activeImageIndex}`, e.target.value)}
+                        className="bg-stone-950 text-stone-200 text-[10px] rounded px-1 py-0.5 border border-stone-700 focus:outline-none cursor-pointer"
+                      >
+                        <option value="center">🎯 中央</option>
+                        <option value="top">⬆ 頂部</option>
+                        <option value="bottom">⬇ 底部</option>
+                        <option value="left">⬅ 左側</option>
+                        <option value="right">➡ 右側</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleDeletePhotoInDetail(currentImage.id || `img-${activeImageIndex}`)}
+                    className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-950/80 hover:bg-rose-900 border border-rose-800/80 text-rose-300 font-medium transition cursor-pointer text-[11px]"
+                    title="刪除當前這張照片"
+                  >
+                    <Trash2 className="w-3.5 h-3.5 text-rose-400" />
+                    <span>刪除照片</span>
+                  </button>
+                </div>
+              )}
 
               {/* Thumbnails */}
               {plant.images.length > 1 && (
@@ -273,7 +386,17 @@ export const PlantDetailModal: React.FC<Props> = ({
                           : 'border-transparent opacity-60 hover:opacity-100'
                       }`}
                     >
-                      <img src={img.dataUrl} alt="" className="w-full h-full object-cover" />
+                      <img
+                        src={img.dataUrl}
+                        alt=""
+                        style={{ objectPosition: img.focusPosition || 'center' }}
+                        className="w-full h-full object-cover"
+                      />
+                      {img.isCover && (
+                        <span className="absolute bottom-0 inset-x-0 bg-emerald-600 text-white text-[8px] font-bold text-center">
+                          主圖
+                        </span>
+                      )}
                     </button>
                   ))}
                 </div>

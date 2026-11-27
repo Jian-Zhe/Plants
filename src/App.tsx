@@ -494,6 +494,7 @@ export default function App() {
         }}
         onDelete={handleDeletePlant}
         onToggleFavorite={handleToggleFavorite}
+        onSave={handleSavePlant}
       />
 
       <PlantFormModal

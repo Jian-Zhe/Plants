@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { X, Sparkles, Key, Check, Cpu, Zap, ShieldCheck, Info } from 'lucide-react';
-import { getStoredApiKey, setStoredApiKey, getStoredModel, setStoredModel, AVAILABLE_MODELS } from '../utils/gemini';
+import { getStoredApiKey, setStoredApiKey, getStoredModel, setStoredModel, AVAILABLE_MODELS, fetchAvailableGeminiModels, ModelOption } from '../utils/gemini';
 import { syncUserSettingsToCloud } from '../utils/userSettings';
 import { notifyModalClosed, registerModalOpen } from '../utils/modalGuard';
 
@@ -13,13 +13,28 @@ interface Props {
 export const AISettingsModal: React.FC<Props> = ({ isOpen, onClose, userUid }) => {
   const [keyInput, setKeyInput] = useState(() => getStoredApiKey());
   const [modelInput, setModelInput] = useState(() => getStoredModel());
+  const [modelsList, setModelsList] = useState<ModelOption[]>(AVAILABLE_MODELS);
+  const [isFetchingModels, setIsFetchingModels] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
 
-  // Sync inputs with stored state whenever modal opens
+  // Sync inputs with stored state and fetch available models dynamically from Google API
   React.useEffect(() => {
     if (isOpen) {
-      setKeyInput(getStoredApiKey());
+      const currentKey = getStoredApiKey();
+      setKeyInput(currentKey);
       setModelInput(getStoredModel());
+
+      setIsFetchingModels(true);
+      fetchAvailableGeminiModels(currentKey)
+        .then((list) => {
+          setModelsList(list);
+        })
+        .catch(() => {
+          setModelsList(AVAILABLE_MODELS);
+        })
+        .finally(() => {
+          setIsFetchingModels(false);
+        });
     }
   }, [isOpen]);
 
@@ -109,13 +124,25 @@ export const AISettingsModal: React.FC<Props> = ({ isOpen, onClose, userUid }) =
 
           {/* Model Selection */}
           <div className="space-y-2.5">
-            <label className="block text-xs font-semibold text-stone-200 flex items-center gap-1.5">
-              <Cpu className="w-3.5 h-3.5 text-emerald-400" />
-              <span>選擇使用的 Gemini 模型</span>
-            </label>
+            <div className="flex items-center justify-between">
+              <label className="block text-xs font-semibold text-stone-200 flex items-center gap-1.5">
+                <Cpu className="w-3.5 h-3.5 text-emerald-400" />
+                <span>選擇使用的 Gemini 模型（自動同步最新支援型號）</span>
+              </label>
+              {isFetchingModels ? (
+                <span className="text-[10px] text-amber-400 animate-pulse flex items-center gap-1">
+                  <Sparkles className="w-3 h-3 animate-spin" />
+                  正在自動更新模型列表...
+                </span>
+              ) : (
+                <span className="text-[10px] text-emerald-400 flex items-center gap-1">
+                  ✓ 已自動同步 Google 支援模型
+                </span>
+              )}
+            </div>
 
             <div className="space-y-2">
-              {AVAILABLE_MODELS.map((m) => {
+              {modelsList.map((m) => {
                 const isSelected = modelInput === m.id;
                 return (
                   <label
@@ -153,8 +180,8 @@ export const AISettingsModal: React.FC<Props> = ({ isOpen, onClose, userUid }) =
                         {m.tag}
                       </span>
                     </div>
-                    <p className="text-[11px] text-stone-400 mt-1 pl-5.5 leading-relaxed">
-                      {m.desc}
+                    <p className="text-[11px] text-stone-400 mt-1 pl-5.5 leading-relaxed font-mono">
+                      ID: {m.id} - {m.desc}
                     </p>
                   </label>
                 );

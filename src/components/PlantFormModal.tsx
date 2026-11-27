@@ -214,7 +214,12 @@ export const PlantFormModal: React.FC<Props> = ({
       setSeasons(editingPlant.distribution.season || []);
       setAbundance(editingPlant.distribution.abundance || 'common');
 
-      setImages(editingPlant.images || []);
+      const normalizedImages = (editingPlant.images || []).map((img, idx) => ({
+        ...img,
+        id: img.id || `img-${Date.now()}-${idx}-${Math.random().toString(36).substr(2, 4)}`,
+        focusPosition: img.focusPosition || 'center',
+      }));
+      setImages(normalizedImages);
       setUserNotes(editingPlant.userNotes || '');
       setForagingLocations(editingPlant.foragingLocations || '');
     } else {
@@ -470,9 +475,9 @@ export const PlantFormModal: React.FC<Props> = ({
 
   const handleRemoveImage = (id: string) => {
     setImages((prev) => {
-      const filtered = prev.filter((img) => img.id !== id);
+      const filtered = prev.filter((img) => img.id === id ? false : true);
       if (filtered.length > 0 && !filtered.some((img) => img.isCover)) {
-        filtered[0].isCover = true;
+        filtered[0] = { ...filtered[0], isCover: true };
       }
       return filtered;
     });
@@ -484,6 +489,12 @@ export const PlantFormModal: React.FC<Props> = ({
         ...img,
         isCover: img.id === id,
       }))
+    );
+  };
+
+  const handleSetFocusPosition = (id: string, focusPosition: string) => {
+    setImages((prev) =>
+      prev.map((img) => (img.id === id ? { ...img, focusPosition } : img))
     );
   };
 
@@ -1027,32 +1038,66 @@ export const PlantFormModal: React.FC<Props> = ({
                       img.isCover ? 'border-emerald-500 ring-2 ring-emerald-500/30' : 'border-stone-800'
                     }`}
                   >
-                    <img src={img.dataUrl} alt="" className="w-full h-full object-cover" />
+                    <img
+                      src={img.dataUrl}
+                      alt=""
+                      style={{ objectPosition: img.focusPosition || 'center' }}
+                      className="w-full h-full object-cover"
+                    />
+                    
                     {img.isCover && (
-                      <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-bold shadow">
+                      <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-bold shadow z-10">
                         封面主圖
                       </span>
                     )}
 
-                    <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2 p-2">
-                      {!img.isCover && (
+                    {img.focusPosition && img.focusPosition !== 'center' && (
+                      <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/70 text-amber-300 text-[9px] font-mono z-10">
+                        {img.focusPosition === 'top' ? '⬆ 頂部' : img.focusPosition === 'bottom' ? '⬇ 底部' : img.focusPosition === 'left' ? '⬅ 左側' : '➡ 右側'}
+                      </span>
+                    )}
+
+                    <div className="absolute inset-0 bg-black/75 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-1.5 p-2 z-20">
+                      <div className="flex items-center gap-1.5">
+                        {!img.isCover ? (
+                          <button
+                            type="button"
+                            onClick={() => handleSetCover(img.id)}
+                            className="px-2 py-1 bg-emerald-700 hover:bg-emerald-600 text-[11px] text-white font-semibold rounded-lg transition shadow"
+                            title="設為封面主圖"
+                          >
+                            設為主圖
+                          </button>
+                        ) : (
+                          <span className="text-[10px] text-emerald-400 font-bold px-1.5 py-0.5 bg-emerald-950/80 rounded border border-emerald-700">
+                            已是主圖
+                          </span>
+                        )}
                         <button
                           type="button"
-                          onClick={() => handleSetCover(img.id)}
-                          className="p-1.5 bg-stone-800 text-xs text-stone-200 rounded-lg hover:bg-stone-700"
-                          title="設為封面"
+                          onClick={() => handleRemoveImage(img.id)}
+                          className="p-1.5 bg-rose-900/90 hover:bg-rose-800 text-rose-200 rounded-lg transition"
+                          title="刪除這張照片"
                         >
-                          設封面
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveImage(img.id)}
-                        className="p-1.5 bg-rose-950 text-rose-300 rounded-lg hover:bg-rose-900"
-                        title="刪除照片"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      </div>
+
+                      {/* Focal point / crop range alignment selector */}
+                      <div className="flex items-center gap-1 bg-stone-900/90 p-1 rounded-lg border border-stone-700/80">
+                        <span className="text-[10px] text-stone-300 font-medium">範圍:</span>
+                        <select
+                          value={img.focusPosition || 'center'}
+                          onChange={(e) => handleSetFocusPosition(img.id, e.target.value)}
+                          className="bg-stone-950 text-white text-[10px] rounded px-1 py-0.5 border border-stone-700 focus:outline-none cursor-pointer"
+                        >
+                          <option value="center">🎯 中央</option>
+                          <option value="top">⬆ 頂部</option>
+                          <option value="bottom">⬇ 底部</option>
+                          <option value="left">⬅ 左側</option>
+                          <option value="right">➡ 右側</option>
+                        </select>
+                      </div>
                     </div>
                   </div>
                 ))}

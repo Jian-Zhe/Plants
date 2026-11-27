@@ -11,6 +11,7 @@ export interface PlantImage {
   dataUrl: string; // Base64 data URL or external URL
   caption?: string;
   isCover?: boolean;
+  focusPosition?: string; // 焦點 / 裁切對齊位置 (e.g. 'center', 'top', 'bottom', 'left', 'right')
 }
 
 export interface PlantMicronutrients {

@@ -76,7 +76,9 @@ export const PlantListView: React.FC<Props> = ({
       {/* List Container */}
       <div className="bg-stone-900 border border-stone-800 rounded-2xl divide-y divide-stone-800/80 shadow-lg overflow-hidden">
         {plants.map((plant, index) => {
-          const coverImage = plant.images.find((img) => img.isCover)?.dataUrl || plant.images[0]?.dataUrl;
+          const coverImgObj = plant.images.find((img) => img.isCover) || plant.images[0];
+          const coverImage = coverImgObj?.dataUrl;
+          const focusPos = coverImgObj?.focusPosition || 'center';
 
           return (
             <div
@@ -98,6 +100,7 @@ export const PlantListView: React.FC<Props> = ({
                       src={coverImage}
                       alt={plant.name}
                       loading="lazy"
+                      style={{ objectPosition: focusPos }}
                       className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
                     />
                   ) : (

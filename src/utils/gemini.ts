@@ -2,7 +2,15 @@ import { PlantItem, ToxicityLevel, PlantCategory, ElevationCategory, AbundanceLe
 import { INITIAL_PLANTS } from '../data/plantPresets';
 import { inferBotanicalFallback, normalizeBotanicalFamily } from '../data/botanicalKnowledge';
 
-export const AVAILABLE_MODELS = [
+export interface ModelOption {
+  id: string;
+  name: string;
+  tag: string;
+  desc: string;
+  isRecommended: boolean;
+}
+
+export const AVAILABLE_MODELS: ModelOption[] = [
   {
     id: 'gemini-2.5-flash-lite',
     name: 'Gemini 2.5 Flash Lite',
@@ -18,18 +26,91 @@ export const AVAILABLE_MODELS = [
     isRecommended: false,
   },
   {
+    id: 'gemini-3.5-flash-lite',
+    name: 'Gemini 3.5 Flash Lite',
+    tag: '高效省Token',
+    desc: '平衡速度與精確度的輕量化版本，節省 Token 並保持高回應率。',
+    isRecommended: false,
+  },
+  {
     id: 'gemini-flash-latest',
     name: 'Gemini Flash (標準穩定版)',
     tag: '平衡穩定款',
     desc: '標準 Flash 模型，兼具回答速度與細緻度，穩定支援各種 Google AI 帳號。',
     isRecommended: false,
   },
-] as const;
+];
+
+export async function fetchAvailableGeminiModels(apiKey?: string): Promise<ModelOption[]> {
+  const defaultModels: ModelOption[] = AVAILABLE_MODELS;
+  if (!apiKey || !apiKey.trim()) return defaultModels;
+
+  try {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey.trim())}`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    if (!res.ok) return defaultModels;
+    const data = await res.json();
+    const apiModels = data.models || [];
+
+    const dynamicOptions: ModelOption[] = [];
+    const seenIds = new Set<string>();
+
+    for (const m of apiModels) {
+      const nameStr = m.name || '';
+      const modelId = nameStr.replace('models/', '');
+      const supportedMethods = m.supportedGenerationMethods || [];
+
+      if (!supportedMethods.includes('generateContent')) continue;
+
+      const lower = modelId.toLowerCase();
+      // Exclude heavy / high-tier models (pro, ultra, embedding, imagen, veo, experimental)
+      if (
+        lower.includes('pro') ||
+        lower.includes('ultra') ||
+        lower.includes('embedding') ||
+        lower.includes('imagen') ||
+        lower.includes('veo') ||
+        lower.includes('experimental')
+      ) {
+        continue;
+      }
+      // Prioritize flash / lite models
+      if (!lower.includes('flash')) continue;
+
+      if (seenIds.has(modelId)) continue;
+      seenIds.add(modelId);
+
+      const isLite = lower.includes('lite');
+      const isLatest = lower.includes('latest');
+
+      dynamicOptions.push({
+        id: modelId,
+        name: m.displayName || modelId,
+        tag: isLite ? '超輕量省額度' : isLatest ? '最新標準版' : 'Flash 輕量版',
+        desc: m.description || (isLite ? 'Google 官方輕量化模型，配額充裕、Token 消耗極少。' : 'Google Flash 模型，兼顧速度與回應品質。'),
+        isRecommended: isLite && (modelId.includes('2.5') || modelId.includes('3.1') || modelId.includes('3.5')),
+      });
+    }
+
+    if (dynamicOptions.length === 0) return defaultModels;
+
+    const combined: ModelOption[] = [...dynamicOptions];
+    for (const def of defaultModels) {
+      if (!combined.some((c) => c.id === def.id)) {
+        combined.push(def);
+      }
+    }
+
+    return combined;
+  } catch (err) {
+    console.warn('Failed to fetch dynamic models from Gemini API, using defaults:', err);
+    return defaultModels;
+  }
+}
 
 export function getStoredModel(): string {
   if (typeof window !== 'undefined') {
     const val = localStorage.getItem('botanica_user_gemini_model');
-    // If user previously stored removed models, migrate to 2.5-flash-lite
     if (!val || val === 'gemini-3.8-flash' || val === 'gemini-2.5-flash') {
       return 'gemini-2.5-flash-lite';
     }
