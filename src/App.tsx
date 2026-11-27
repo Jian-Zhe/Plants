@@ -180,7 +180,7 @@ export default function App() {
 
   // Save Plant Handler (Local + Cloud if signed in)
   const handleSavePlant = async (saved: PlantItem) => {
-    // 1. Optimistic update so the plant appears instantly in the list
+    // 1. Optimistic update so the plant appears instantly in the list and detail modal
     setPlants((prev) => {
       const exists = prev.some((p) => p.id === saved.id);
       if (exists) {
@@ -188,6 +188,7 @@ export default function App() {
       }
       return [saved, ...prev];
     });
+    setSelectedPlant((prev) => (prev && prev.id === saved.id ? saved : prev));
 
     // 2. Persist to local storage and Cloud Firestore
     try {
