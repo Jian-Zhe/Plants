@@ -53,8 +53,13 @@ export default function App() {
   const [isAiSettingsOpen, setIsAiSettingsOpen] = useState(false);
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
   const [isOnlyFavorites, setIsOnlyFavorites] = useState(false);
-  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
-  const [visibleCount, setVisibleCount] = useState(24);
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => {
+    if (typeof window !== 'undefined' && window.innerWidth < 640) {
+      return 'list';
+    }
+    return 'grid';
+  });
+  const [visibleCount, setVisibleCount] = useState(40);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
   // Filter State
@@ -360,27 +365,48 @@ export default function App() {
       });
   }, [plants, filters, isOnlyFavorites]);
 
-  const batchSize = viewMode === 'list' ? 40 : 24;
+  // In list mode, keep plants contiguously ordered by botanical family while preserving sort order within each family
+  const orderedPlants = useMemo(() => {
+    if (viewMode !== 'list') return filteredPlants;
+
+    const getFamilyKey = (family?: string) => {
+      const clean = (family || '').trim().split(/\s+/)[0];
+      return clean || '未分類';
+    };
+
+    return [...filteredPlants].sort((a, b) => {
+      const famA = getFamilyKey(a.family);
+      const famB = getFamilyKey(b.family);
+      if (famA !== famB) {
+        if (famA === '未分類') return 1;
+        if (famB === '未分類') return -1;
+        return famA.localeCompare(famB, 'zh-Hant');
+      }
+      return 0;
+    });
+  }, [filteredPlants, viewMode]);
+
+  const batchSize = viewMode === 'list' ? 80 : 24;
 
   // Reset progressive render window when filters or view mode change
   useEffect(() => {
-    setVisibleCount(viewMode === 'list' ? 40 : 24);
+    setVisibleCount(viewMode === 'list' ? 80 : 24);
   }, [filters, isOnlyFavorites, viewMode]);
 
   const visiblePlants = useMemo(
-    () => filteredPlants.slice(0, visibleCount),
-    [filteredPlants, visibleCount]
+    () => orderedPlants.slice(0, visibleCount),
+    [orderedPlants, visibleCount]
   );
 
   // Automatically load next batch as user scrolls near bottom
   useEffect(() => {
     const sentinel = loadMoreRef.current;
-    if (!sentinel || visibleCount >= filteredPlants.length) return;
+    if (!sentinel || visibleCount >= orderedPlants.length) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries[0]?.isIntersecting) {
-          setVisibleCount((prev) => Math.min(filteredPlants.length, prev + batchSize));
+          setVisibleCount((prev) => Math.min(orderedPlants.length, prev + batchSize));
         }
       },
       { rootMargin: '400px' }
@@ -388,7 +414,7 @@ export default function App() {
 
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [visibleCount, filteredPlants.length, batchSize]);
+  }, [visibleCount, orderedPlants.length, batchSize]);
 
   // Favorites count for Navbar badge
   const favoritesCount = useMemo(() => plants.filter((p) => p.isFavorite).length, [plants]);

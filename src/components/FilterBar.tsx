@@ -196,33 +196,35 @@ export const FilterBar: React.FC<Props> = ({
           )}
         </div>
 
-        {/* View Mode Switcher (Grid Cards vs List Items) */}
+        {/* View Mode Switcher (List Items vs Grid Cards) */}
         <div className="flex items-center bg-stone-900 border border-stone-800 rounded-xl p-1 shrink-0">
           <button
             type="button"
-            onClick={() => onViewModeChange('grid')}
-            className={`p-1.5 sm:px-2.5 sm:py-1 rounded-lg text-xs font-semibold flex items-center gap-1 transition cursor-pointer ${
-              viewMode === 'grid'
-                ? 'bg-emerald-600 text-white shadow-sm'
-                : 'text-stone-400 hover:text-stone-200'
-            }`}
-            title="圖鑑卡片模式"
-          >
-            <LayoutGrid className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">卡片</span>
-          </button>
-          <button
-            type="button"
             onClick={() => onViewModeChange('list')}
-            className={`p-1.5 sm:px-2.5 sm:py-1 rounded-lg text-xs font-semibold flex items-center gap-1 transition cursor-pointer ${
+            className={`p-1.5 sm:px-2.5 sm:py-1 rounded-lg text-xs font-semibold flex items-center gap-1 transition cursor-pointer whitespace-nowrap shrink-0 ${
               viewMode === 'list'
                 ? 'bg-emerald-600 text-white shadow-sm'
                 : 'text-stone-400 hover:text-stone-200'
             }`}
-            title="列點清單模式 (只列出植物名稱速覽)"
+            title="科別列點模式"
+            aria-label="科別列點模式"
           >
             <List className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">列點模式</span>
+            <span className="hidden md:inline">列點</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onViewModeChange('grid')}
+            className={`p-1.5 sm:px-2.5 sm:py-1 rounded-lg text-xs font-semibold flex items-center gap-1 transition cursor-pointer whitespace-nowrap shrink-0 ${
+              viewMode === 'grid'
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'text-stone-400 hover:text-stone-200'
+            }`}
+            title="大圖資料卡模式"
+            aria-label="大圖資料卡模式"
+          >
+            <LayoutGrid className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">卡片</span>
           </button>
         </div>
 
@@ -278,74 +280,95 @@ export const FilterBar: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* 2. Fast Horizontal Quick Pills (Single Scrollable Row - Super Clean on Mobile) */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none text-xs">
+      {/* 2. Fast Horizontal Quick Filters (Compact on Mobile, Full on Desktop) */}
+      <div className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto pb-1 scrollbar-none text-xs">
         {/* All Plants */}
         <button
-          onClick={() => onChange({ ...filters, family: 'all', edibility: 'all' })}
-          className={`shrink-0 px-3 py-1.5 rounded-lg font-medium transition cursor-pointer flex items-center gap-1 ${
-            (!filters.edibility || filters.edibility === 'all') && filters.family === 'all' && filters.minProtein === 0 && filters.calorieRange[1] === 150
-              ? 'bg-emerald-600 text-white shadow-sm'
-              : 'bg-stone-900/90 text-stone-400 hover:text-stone-200 border border-stone-800'
+          type="button"
+          onClick={() =>
+            onChange({
+              ...filters,
+              family: 'all',
+              edibility: 'all',
+              minProtein: 0,
+              calorieRange: [0, 150],
+            })
+          }
+          className={`shrink-0 px-2 sm:px-3 py-1.5 rounded-lg font-medium transition cursor-pointer flex items-center gap-1 whitespace-nowrap border ${
+            (!filters.edibility || filters.edibility === 'all') &&
+            filters.family === 'all' &&
+            filters.minProtein === 0 &&
+            filters.calorieRange[1] === 150
+              ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
+              : 'bg-stone-900/90 text-stone-400 hover:text-stone-200 border-stone-800'
           }`}
         >
-          <span>全部植物</span>
-          <span className="text-[10px] opacity-75 font-mono">({plants.length})</span>
+          <span className="sm:hidden">All</span>
+          <span className="hidden sm:inline">全部植物</span>
+          <span className="text-[10px] opacity-75 font-mono tabular-nums">{plants.length}</span>
         </button>
 
         {/* Quick Edible Filter */}
         <button
+          type="button"
           onClick={() => onChange({ ...filters, edibility: filters.edibility === 'edible' ? 'all' : 'edible' })}
-          className={`shrink-0 px-2.5 py-1.5 rounded-lg font-medium transition cursor-pointer flex items-center gap-1 border ${
+          className={`shrink-0 px-2 sm:px-2.5 py-1.5 rounded-lg font-medium transition cursor-pointer flex items-center gap-1 whitespace-nowrap border ${
             filters.edibility === 'edible'
               ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
               : 'bg-stone-900/90 text-stone-300 border-stone-800 hover:border-emerald-500/50'
           }`}
         >
-          <span>🌱 僅可食用</span>
+          <span className="sm:hidden">可食</span>
+          <span className="hidden sm:inline">🌱 僅可食用</span>
         </button>
 
         {/* Quick Inedible Filter */}
         <button
+          type="button"
           onClick={() => onChange({ ...filters, edibility: filters.edibility === 'inedible' ? 'all' : 'inedible' })}
-          className={`shrink-0 px-2.5 py-1.5 rounded-lg font-medium transition cursor-pointer flex items-center gap-1 border ${
+          className={`shrink-0 px-2 sm:px-2.5 py-1.5 rounded-lg font-medium transition cursor-pointer flex items-center gap-1 whitespace-nowrap border ${
             filters.edibility === 'inedible'
               ? 'bg-rose-600 text-white border-rose-500 shadow-sm'
               : 'bg-stone-900/90 text-stone-300 border-stone-800 hover:border-rose-500/50'
           }`}
         >
-          <span>🚫 無法食用</span>
+          <span className="sm:hidden">不可食</span>
+          <span className="hidden sm:inline">🚫 無法食用</span>
         </button>
 
         {/* Quick High Protein Filter */}
         <button
+          type="button"
           onClick={() => onChange({ ...filters, minProtein: filters.minProtein === 2.5 ? 0 : 2.5 })}
-          className={`shrink-0 px-2.5 py-1.5 rounded-lg font-medium transition cursor-pointer flex items-center gap-1 border ${
+          className={`shrink-0 px-2 sm:px-2.5 py-1.5 rounded-lg font-medium transition cursor-pointer flex items-center gap-1 whitespace-nowrap border ${
             filters.minProtein === 2.5
               ? 'bg-blue-600 text-white border-blue-500 shadow-sm'
               : 'bg-stone-900/90 text-stone-300 border-stone-800 hover:border-blue-500/50'
           }`}
         >
-          <Zap className="w-3 h-3 text-blue-400" />
-          <span>高蛋白 (≥2.5g)</span>
+          <Zap className="w-3 h-3 text-blue-400 hidden sm:inline" />
+          <span className="sm:hidden">高蛋白</span>
+          <span className="hidden sm:inline">高蛋白 (≥2.5g)</span>
         </button>
 
         {/* Quick Low Calorie Filter */}
         <button
+          type="button"
           onClick={() =>
             onChange({
               ...filters,
               calorieRange: filters.calorieRange[1] === 25 ? [0, 150] : [0, 25],
             })
           }
-          className={`shrink-0 px-2.5 py-1.5 rounded-lg font-medium transition cursor-pointer flex items-center gap-1 border ${
+          className={`shrink-0 px-2 sm:px-2.5 py-1.5 rounded-lg font-medium transition cursor-pointer flex items-center gap-1 whitespace-nowrap border ${
             filters.calorieRange[1] === 25
               ? 'bg-orange-600 text-white border-orange-500 shadow-sm'
               : 'bg-stone-900/90 text-stone-300 border-stone-800 hover:border-orange-500/50'
           }`}
         >
-          <Flame className="w-3 h-3 text-orange-400" />
-          <span>低熱量 (&lt;25kcal)</span>
+          <Flame className="w-3 h-3 text-orange-400 hidden sm:inline" />
+          <span className="sm:hidden">低卡</span>
+          <span className="hidden sm:inline">低熱量 (&lt;25kcal)</span>
         </button>
 
         {/* Top Family Chips */}
@@ -354,8 +377,9 @@ export const FilterBar: React.FC<Props> = ({
           return (
             <button
               key={fam}
+              type="button"
               onClick={() => onChange({ ...filters, family: isSelected ? 'all' : fam })}
-              className={`shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-medium transition cursor-pointer border ${
+              className={`shrink-0 flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg font-medium transition cursor-pointer whitespace-nowrap border ${
                 isSelected
                   ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
                   : 'bg-stone-900/90 text-stone-300 border-stone-800 hover:text-white hover:border-stone-700'
@@ -363,8 +387,8 @@ export const FilterBar: React.FC<Props> = ({
             >
               <span>{fam}</span>
               <span
-                className={`text-[10px] px-1.5 py-0.2 rounded-full ${
-                  isSelected ? 'bg-emerald-800 text-emerald-100' : 'bg-stone-800 text-stone-400'
+                className={`text-[10px] font-mono tabular-nums ${
+                  isSelected ? 'text-emerald-100' : 'text-stone-500'
                 }`}
               >
                 {familyCounts[fam]}
@@ -635,9 +659,9 @@ export const FilterBar: React.FC<Props> = ({
                 </h4>
                 <div className="grid grid-cols-3 gap-2">
                   {[
-                    { id: 'all', label: '全部顯示' },
-                    { id: 'edible', label: '🌱 僅可食' },
-                    { id: 'inedible', label: '🚫 無法食用' },
+                    { id: 'all', label: 'All' },
+                    { id: 'edible', label: '可食' },
+                    { id: 'inedible', label: '不可食' },
                   ].map((item) => (
                     <button
                       key={item.id}

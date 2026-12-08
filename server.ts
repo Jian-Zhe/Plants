@@ -1,10 +1,12 @@
-import express, { Request, Response } from 'express';
+import express from 'express';
+import type { Request, Response } from 'express';
+import fs from 'fs';
 import http from 'http';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
-import { normalizeBotanicalFamily } from './src/data/botanicalKnowledge';
+import { normalizeBotanicalFamily } from './src/utils/botanicalFamily.ts';
 
 dotenv.config();
 
@@ -198,14 +200,28 @@ app.post('/api/gemini/generate', async (req: Request, res: Response) => {
   });
 });
 
+// Health check endpoint for Cloud Run readiness
+app.get('/api/health', (_req: Request, res: Response) => {
+  res.status(200).json({ status: 'ok' });
+});
+
 // Setup Vite middleware in dev or static files in production
 async function startServer() {
   const httpServer = http.createServer(app);
+  const distPath = path.resolve(__dirname, 'dist');
+  const distIndex = path.join(distPath, 'index.html');
+  const isDevMode =
+    process.env.NODE_ENV === 'development' ||
+    process.env.npm_lifecycle_event === 'dev';
+  const isProduction =
+    process.env.NODE_ENV === 'production' ||
+    process.env.npm_lifecycle_event === 'start' ||
+    (Boolean(process.env.K_SERVICE) && !isDevMode);
 
-  if (process.env.NODE_ENV === 'production') {
-    app.use(express.static(path.resolve(__dirname, 'dist')));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.resolve(__dirname, 'dist', 'index.html'));
+  if (isProduction && fs.existsSync(distIndex)) {
+    app.use(express.static(distPath));
+    app.get('*', (_req: Request, res: Response) => {
+      res.sendFile(distIndex);
     });
   } else {
     const { createServer: createViteServer } = await import('vite');
@@ -213,6 +229,7 @@ async function startServer() {
       server: {
         middlewareMode: true,
         hmr: false,
+        ws: false,
         watch: null,
       },
       appType: 'spa',
@@ -225,4 +242,7 @@ async function startServer() {
   });
 }
 
-startServer();
+startServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});
