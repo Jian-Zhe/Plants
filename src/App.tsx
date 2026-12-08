@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { User } from 'firebase/auth';
 import { PlantItem, PlantFilterOptions } from './types/plant';
 import {
@@ -7,6 +7,7 @@ import {
   deletePlant,
   subscribeToCloudPlants,
   syncLocalPlantsToCloud,
+  hasPendingOfflineSync,
 } from './utils/db';
 import { loginWithGoogle, logoutUser, subscribeToAuth, handleAuthRedirect, refreshCurrentAuth, auth } from './firebase';
 import { Navbar } from './components/Navbar';
@@ -53,6 +54,8 @@ export default function App() {
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
   const [isOnlyFavorites, setIsOnlyFavorites] = useState(false);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [visibleCount, setVisibleCount] = useState(24);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
   // Filter State
   const [filters, setFilters] = useState<PlantFilterOptions>({
@@ -69,11 +72,30 @@ export default function App() {
     edibility: 'all',
   });
 
-  // Listen to Firebase Auth state & manage offline vs cloud sync
+  // Listen to Firebase Auth state & manage instant cache-first boot + cloud sync
   useEffect(() => {
+    let isMounted = true;
+    let hasLocalCache = false;
+    let lastResumeCheck = 0;
+
+    // 1. Instant Cache-First Boot: render local IndexedDB plants immediately (< 50ms) without waiting for network
+    getAllPlants()
+      .then((cached) => {
+        if (!isMounted) return;
+        if (cached.length > 0) {
+          hasLocalCache = true;
+          setPlants(cached);
+          setIsLoading(false);
+        }
+      })
+      .catch((err) => {
+        console.warn('Initial local cache read error:', err);
+      });
+
     // Check if returning from a mobile redirect sign-in flow
     handleAuthRedirect()
       .then((redirectUser) => {
+        if (!isMounted) return;
         if (redirectUser) {
           setCurrentUser(redirectUser);
           setIsLoginModalOpen(false);
@@ -83,17 +105,20 @@ export default function App() {
       })
       .catch((err) => {
         console.warn('Redirect check error:', err);
-        setIsAuthLoading(false);
+        if (isMounted) setIsAuthLoading(false);
       });
 
-    // Standalone PWA & Mobile resume detection:
-    // When returning to the app from external browser or Google sign-in redirect,
-    // the page is resumed from background. Actively re-check auth status!
+    // Standalone PWA & Mobile resume detection (throttled to avoid unnecessary reloads on every tab switch)
     const handleAppResume = async () => {
       if (document.visibilityState === 'visible') {
+        const now = Date.now();
+        if (auth.currentUser && now - lastResumeCheck < 60000) {
+          return;
+        }
+        lastResumeCheck = now;
         try {
           const user = await refreshCurrentAuth();
-          if (user) {
+          if (isMounted && user) {
             setCurrentUser(user);
             setIsLoginModalOpen(false);
           }
@@ -109,12 +134,13 @@ export default function App() {
     let unsubscribeFirestore: (() => void) | null = null;
 
     const unsubscribeAuth = subscribeToAuth(async (user) => {
+      if (!isMounted) return;
       setCurrentUser(user);
       setIsAuthLoading(false);
       if (user) {
         setIsLoginModalOpen(false);
-        // Sync Gemini API Key and Model choice from Firebase Cloud
-        loadUserSettingsFromCloud(user.uid);
+        // Sync Gemini API Key and Model choice from Firebase Cloud (non-blocking)
+        void loadUserSettingsFromCloud(user.uid);
       }
 
       if (unsubscribeFirestore) {
@@ -125,35 +151,45 @@ export default function App() {
       if (user) {
         setIsSyncing(true);
         try {
-          // If user has local plants, seamlessly sync them into cloud Firestore
-          const localList = await getAllPlants();
-          await syncLocalPlantsToCloud(user.uid, localList);
+          // Only perform full local-to-cloud upload if offline changes exist (avoids duplicate full collection fetch on every boot)
+          if (hasPendingOfflineSync()) {
+            const localList = await getAllPlants();
+            await syncLocalPlantsToCloud(user.uid, localList);
+          }
 
-          // Listen to real-time updates from user's Firestore collection
+          // Subscribe directly to Firestore (backed by persistentLocalCache for instant offline-first hits & delta updates)
           unsubscribeFirestore = subscribeToCloudPlants(user.uid, (cloudPlants) => {
+            if (!isMounted) return;
             setPlants(cloudPlants);
             setIsSyncing(false);
             setIsLoading(false);
           });
         } catch (err) {
           console.error('Error during cloud sync setup:', err);
-          setIsSyncing(false);
-          setIsLoading(false);
+          if (isMounted) {
+            setIsSyncing(false);
+            setIsLoading(false);
+          }
         }
       } else {
-        // Offline / Guest Mode: load from IndexedDB
-        try {
-          const list = await getAllPlants();
-          setPlants(list);
-        } catch (err) {
-          console.error('Error loading plants', err);
-        } finally {
+        // Offline / Guest Mode: load from IndexedDB if not already loaded
+        if (!hasLocalCache) {
+          try {
+            const list = await getAllPlants();
+            if (isMounted) setPlants(list);
+          } catch (err) {
+            console.error('Error loading plants', err);
+          } finally {
+            if (isMounted) setIsLoading(false);
+          }
+        } else {
           setIsLoading(false);
         }
       }
     });
 
     return () => {
+      isMounted = false;
       document.removeEventListener('visibilitychange', handleAppResume);
       window.removeEventListener('focus', handleAppResume);
       unsubscribeAuth();
@@ -324,6 +360,36 @@ export default function App() {
       });
   }, [plants, filters, isOnlyFavorites]);
 
+  const batchSize = viewMode === 'list' ? 40 : 24;
+
+  // Reset progressive render window when filters or view mode change
+  useEffect(() => {
+    setVisibleCount(viewMode === 'list' ? 40 : 24);
+  }, [filters, isOnlyFavorites, viewMode]);
+
+  const visiblePlants = useMemo(
+    () => filteredPlants.slice(0, visibleCount),
+    [filteredPlants, visibleCount]
+  );
+
+  // Automatically load next batch as user scrolls near bottom
+  useEffect(() => {
+    const sentinel = loadMoreRef.current;
+    if (!sentinel || visibleCount >= filteredPlants.length) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setVisibleCount((prev) => Math.min(filteredPlants.length, prev + batchSize));
+        }
+      },
+      { rootMargin: '400px' }
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [visibleCount, filteredPlants.length, batchSize]);
+
   // Favorites count for Navbar badge
   const favoritesCount = useMemo(() => plants.filter((p) => p.isFavorite).length, [plants]);
 
@@ -437,33 +503,59 @@ export default function App() {
           </div>
         ) : viewMode === 'list' ? (
           /* List Mode (Clean & Fast Name Browsing) */
-          <PlantListView
-            plants={filteredPlants}
-            onSelect={setSelectedPlant}
-            onEdit={(p) => {
-              setEditingPlant(p);
-              setIsFormOpen(true);
-            }}
-            onDelete={handleDeletePlant}
-            onToggleFavorite={handleToggleFavorite}
-          />
+          <>
+            <PlantListView
+              plants={visiblePlants}
+              onSelect={setSelectedPlant}
+              onEdit={(p) => {
+                setEditingPlant(p);
+                setIsFormOpen(true);
+              }}
+              onDelete={handleDeletePlant}
+              onToggleFavorite={handleToggleFavorite}
+            />
+            {visibleCount < filteredPlants.length && (
+              <div ref={loadMoreRef} className="pt-3 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount((prev) => Math.min(filteredPlants.length, prev + batchSize))}
+                  className="px-4 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-xs text-stone-300 transition cursor-pointer"
+                >
+                  載入更多植物（還有 {filteredPlants.length - visibleCount} 筆）
+                </button>
+              </div>
+            )}
+          </>
         ) : (
           /* Standard Grid View */
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5">
-            {filteredPlants.map((plant) => (
-              <PlantCard
-                key={plant.id}
-                plant={plant}
-                onSelect={setSelectedPlant}
-                onEdit={(p) => {
-                  setEditingPlant(p);
-                  setIsFormOpen(true);
-                }}
-                onDelete={handleDeletePlant}
-                onToggleFavorite={handleToggleFavorite}
-              />
-            ))}
-          </div>
+          <>
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5">
+              {visiblePlants.map((plant) => (
+                <PlantCard
+                  key={plant.id}
+                  plant={plant}
+                  onSelect={setSelectedPlant}
+                  onEdit={(p) => {
+                    setEditingPlant(p);
+                    setIsFormOpen(true);
+                  }}
+                  onDelete={handleDeletePlant}
+                  onToggleFavorite={handleToggleFavorite}
+                />
+              ))}
+            </div>
+            {visibleCount < filteredPlants.length && (
+              <div ref={loadMoreRef} className="pt-3 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount((prev) => Math.min(filteredPlants.length, prev + batchSize))}
+                  className="px-4 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-xs text-stone-300 transition cursor-pointer"
+                >
+                  載入更多植物（還有 {filteredPlants.length - visibleCount} 筆）
+                </button>
+              </div>
+            )}
+          </>
         )}
       </main>
 

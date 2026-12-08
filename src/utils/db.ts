@@ -16,11 +16,47 @@ const DB_VERSION = 1;
 const STORE_NAME = 'plants';
 const LOCAL_STORAGE_BACKUP_KEY = 'botanicalog_plants_v1';
 const PRESETS_CLEARED_FLAG = 'botanicalog_preset_deleted_v1';
+const DIRTY_SYNC_FLAG = 'botanicalog_dirty_sync_v1';
 
-// Open or initialize IndexedDB
+let cachedDbPromise: Promise<IDBDatabase> | null = null;
+
+export function hasPendingOfflineSync(): boolean {
+  try {
+    return typeof window !== 'undefined' && localStorage.getItem(DIRTY_SYNC_FLAG) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function markPendingOfflineSync(): void {
+  try {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(DIRTY_SYNC_FLAG, 'true');
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function clearPendingOfflineSync(): void {
+  try {
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem(DIRTY_SYNC_FLAG);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+// Open or initialize IndexedDB (reuse single connection for fast reads/writes)
 function openDB(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (cachedDbPromise) {
+    return cachedDbPromise;
+  }
+
+  cachedDbPromise = new Promise((resolve, reject) => {
     if (typeof window === 'undefined' || !window.indexedDB) {
+      cachedDbPromise = null;
       reject(new Error('IndexedDB not supported'));
       return;
     }
@@ -36,12 +72,27 @@ function openDB(): Promise<IDBDatabase> {
       }
     };
 
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const dbInstance = request.result;
+      dbInstance.onclose = () => {
+        cachedDbPromise = null;
+      };
+      dbInstance.onversionchange = () => {
+        dbInstance.close();
+        cachedDbPromise = null;
+      };
+      resolve(dbInstance);
+    };
+    request.onerror = () => {
+      cachedDbPromise = null;
+      reject(request.error);
+    };
   });
+
+  return cachedDbPromise;
 }
 
-// Fallback localStorage operations
+// Fallback localStorage operations (used ONLY when IndexedDB is unavailable)
 function getLocalPlants(): PlantItem[] {
   try {
     const raw = localStorage.getItem(LOCAL_STORAGE_BACKUP_KEY);
@@ -68,31 +119,56 @@ function saveLocalPlants(plants: PlantItem[]) {
   }
 }
 
-// Load all plants from local cache/IndexedDB
+// Clear heavy legacy localStorage mirror once IndexedDB is active so boot never stalls on localStorage parsing
+function clearLegacyLocalMirror() {
+  try {
+    if (typeof window !== 'undefined' && localStorage.getItem(LOCAL_STORAGE_BACKUP_KEY)) {
+      localStorage.removeItem(LOCAL_STORAGE_BACKUP_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+// Load all plants from local cache/IndexedDB (fast readonly scan)
 export async function getAllPlants(): Promise<PlantItem[]> {
   try {
     const idb = await openDB();
 
     return new Promise((resolve) => {
-      const tx = idb.transaction(STORE_NAME, 'readwrite');
+      const tx = idb.transaction(STORE_NAME, 'readonly');
       const store = tx.objectStore(STORE_NAME);
       const req = store.getAll();
 
-      req.onsuccess = async () => {
+      req.onsuccess = () => {
         const rawList = (req.result as PlantItem[]) || [];
         const cleanList: PlantItem[] = [];
+        const staleIds: string[] = [];
 
         for (const item of rawList) {
           if (!item || !item.id || item.id.startsWith('preset-')) {
             if (item && item.id) {
-              store.delete(item.id);
+              staleIds.push(item.id);
             }
           } else {
             cleanList.push(item);
           }
         }
 
-        saveLocalPlants(cleanList);
+        if (staleIds.length > 0) {
+          // Clean up legacy preset entries asynchronously without blocking boot
+          try {
+            const delTx = idb.transaction(STORE_NAME, 'readwrite');
+            const delStore = delTx.objectStore(STORE_NAME);
+            for (const sid of staleIds) {
+              delStore.delete(sid);
+            }
+          } catch {
+            // ignore
+          }
+        }
+
+        clearLegacyLocalMirror();
         localStorage.setItem(PRESETS_CLEARED_FLAG, 'true');
         resolve(cleanList);
       };
@@ -129,19 +205,22 @@ function stripUndefined<T>(obj: T): T {
 // Save or update single plant (to Local IndexedDB + optional Firebase Cloud)
 export async function savePlant(plant: PlantItem, userUid?: string | null): Promise<void> {
   // 1. Save to local IndexedDB
+  let idbSaved = false;
   try {
     const idb = await openDB();
     const tx = idb.transaction(STORE_NAME, 'readwrite');
     const store = tx.objectStore(STORE_NAME);
     store.put(plant);
+    idbSaved = true;
   } catch (err) {
     console.warn('Error saving to IndexedDB', err);
   }
 
-  // Also sync to localStorage
-  const current = getLocalPlants().filter((p) => p.id !== plant.id);
-  current.unshift(plant);
-  saveLocalPlants(current);
+  if (!idbSaved) {
+    const current = getLocalPlants().filter((p) => p.id !== plant.id);
+    current.unshift(plant);
+    saveLocalPlants(current);
+  }
 
   // 2. If logged in with Firebase, sync to Firestore
   if (userUid) {
@@ -156,22 +235,28 @@ export async function savePlant(plant: PlantItem, userUid?: string | null): Prom
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, docPath);
     }
+  } else {
+    markPendingOfflineSync();
   }
 }
 
 // Delete single plant (from Local + optional Firebase Cloud)
 export async function deletePlant(id: string, userUid?: string | null): Promise<void> {
+  let idbDeleted = false;
   try {
     const idb = await openDB();
     const tx = idb.transaction(STORE_NAME, 'readwrite');
     const store = tx.objectStore(STORE_NAME);
     store.delete(id);
+    idbDeleted = true;
   } catch (err) {
     console.warn('Error deleting from IndexedDB', err);
   }
 
-  const current = getLocalPlants().filter((p) => p.id !== id);
-  saveLocalPlants(current);
+  if (!idbDeleted) {
+    const current = getLocalPlants().filter((p) => p.id !== id);
+    saveLocalPlants(current);
+  }
 
   if (userUid) {
     const docPath = `users/${userUid}/plants/${id}`;
@@ -204,6 +289,23 @@ function deduplicateImages(images?: PlantItem['images']): PlantItem['images'] {
   return res;
 }
 
+// Background mirror helper: updates IndexedDB without blocking the React UI update
+async function mirrorCloudPlantsToIDB(cloudPlants: PlantItem[]): Promise<void> {
+  try {
+    const idb = await openDB();
+    const tx = idb.transaction(STORE_NAME, 'readwrite');
+    const store = tx.objectStore(STORE_NAME);
+    store.clear();
+    for (const cp of cloudPlants) {
+      store.put(cp);
+    }
+    clearLegacyLocalMirror();
+  } catch (e) {
+    console.warn('Failed caching cloud plants into IDB:', e);
+    saveLocalPlants(cloudPlants);
+  }
+}
+
 // Subscribe to real-time changes in Firestore when user is logged in
 export function subscribeToCloudPlants(
   userUid: string,
@@ -211,56 +313,39 @@ export function subscribeToCloudPlants(
 ): () => void {
   const collectionPath = `users/${userUid}/plants`;
   const plantsCol = collection(db, 'users', userUid, 'plants');
+  let hasDeliveredInitial = false;
 
   return onSnapshot(
     plantsCol,
-    async (snapshot) => {
-      const cloudPlants: PlantItem[] = [];
-      const presetDocsToDelete: string[] = [];
+    (snapshot) => {
+      // If initial cached snapshot was already delivered and server confirms 0 changes, skip redundant re-render & IDB write
+      if (hasDeliveredInitial && !snapshot.metadata.fromCache && snapshot.docChanges().length === 0) {
+        return;
+      }
 
+      const cloudPlants: PlantItem[] = [];
       snapshot.forEach((d) => {
         const p = d.data() as PlantItem;
-        if (d.id.startsWith('preset-') || (p && p.id && p.id.startsWith('preset-'))) {
-          presetDocsToDelete.push(d.id);
-        } else if (p && p.name) {
+        if (!d.id.startsWith('preset-') && !(p && p.id && p.id.startsWith('preset-')) && p && p.name) {
           cloudPlants.push(p);
         }
       });
 
-      // Auto-purge any lingering preset docs from Firestore so they disappear forever
-      if (presetDocsToDelete.length > 0) {
-        try {
-          const deleteBatch = writeBatch(db);
-          for (const pid of presetDocsToDelete) {
-            deleteBatch.delete(doc(db, 'users', userUid, 'plants', pid));
-          }
-          deleteBatch.commit().catch(console.warn);
-        } catch (err) {
-          console.warn('Auto-purge preset error:', err);
-        }
-      }
+      hasDeliveredInitial = true;
 
-      // Update local storage/IndexedDB cache to strictly mirror user's cloud database (purging ghost records)
-      try {
-        const idb = await openDB();
-        const tx = idb.transaction(STORE_NAME, 'readwrite');
-        const store = tx.objectStore(STORE_NAME);
+      // Immediately update UI without blocking on IndexedDB writes
+      onUpdate(cloudPlants);
 
-        // Clear local storage of stale/deleted items that do not exist in the database
-        store.clear();
-        for (const cp of cloudPlants) {
-          store.put(cp);
-        }
-
-        saveLocalPlants(cloudPlants);
-        onUpdate(cloudPlants);
-      } catch (e) {
-        console.warn('Failed caching cloud plants into IDB:', e);
-        saveLocalPlants(cloudPlants);
-        onUpdate(cloudPlants);
+      // Persist local cache asynchronously in the background when synced from server or first load
+      if (!snapshot.metadata.fromCache || snapshot.docChanges().length > 0) {
+        void mirrorCloudPlantsToIDB(cloudPlants);
       }
     },
     (err) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.toLowerCase().includes('permission') || msg.toLowerCase().includes('insufficient')) {
+        handleFirestoreError(err, OperationType.LIST, collectionPath);
+      }
       console.warn('Firestore plants subscription error/offline:', err);
     }
   );
@@ -347,6 +432,7 @@ export async function syncLocalPlantsToCloud(userUid: string, localPlants: Plant
     if (syncedCount > 0) {
       await batch.commit();
     }
+    clearPendingOfflineSync();
     return syncedCount;
   } catch (err) {
     console.error('Error syncing local plants to cloud:', err);
@@ -617,6 +703,7 @@ export async function importPlantsJSON(
     const mergedList = Array.from(finalMap.values());
 
     // 2. Write to local IndexedDB
+    let idbSaved = false;
     try {
       const idb = await openDB();
       const tx = idb.transaction(STORE_NAME, 'readwrite');
@@ -624,11 +711,15 @@ export async function importPlantsJSON(
       for (const p of mergedList) {
         store.put(p);
       }
+      idbSaved = true;
+      clearLegacyLocalMirror();
     } catch (err) {
       console.warn('IDB write error on import:', err);
     }
 
-    saveLocalPlants(mergedList);
+    if (!idbSaved) {
+      saveLocalPlants(mergedList);
+    }
 
     // 3. If logged in with Firebase, sync updated & added plants to Firestore
     if (userUid && cloudBatchOps.length > 0) {
@@ -646,6 +737,8 @@ export async function importPlantsJSON(
         }
         await batch.commit();
       }
+    } else if (!userUid) {
+      markPendingOfflineSync();
     }
 
     return { added: addedCount, updated: updatedCount, total: mergedList.length };

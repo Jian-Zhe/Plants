@@ -84,7 +84,7 @@ export const PlantListView: React.FC<Props> = ({
             <div
               key={plant.id}
               onClick={(e) => handleItemClick(e, plant)}
-              className="group p-3 sm:px-4 sm:py-3.5 hover:bg-stone-800/80 transition-colors cursor-pointer flex items-center justify-between gap-3 text-stone-200"
+              className="group p-3 sm:px-4 sm:py-3.5 hover:bg-stone-800/80 transition-colors cursor-pointer flex items-center justify-between gap-3 text-stone-200 [content-visibility:auto] [contain-intrinsic-size:68px]"
             >
               {/* Left: Bullet Number + Avatar Photo + Name & Details */}
               <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -100,6 +100,7 @@ export const PlantListView: React.FC<Props> = ({
                       src={coverImage}
                       alt={plant.name}
                       loading="lazy"
+                      decoding="async"
                       style={{ objectPosition: focusPos }}
                       className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
                     />

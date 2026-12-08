@@ -45,6 +45,12 @@ export const PlantDetailModal: React.FC<Props> = ({
   const [copiedShare, setCopiedShare] = useState(false);
 
   React.useEffect(() => {
+    if (!plant) return;
+    const coverIdx = plant.images?.findIndex((img) => img.isCover) ?? -1;
+    setActiveImageIndex(coverIdx >= 0 ? coverIdx : 0);
+  }, [plant?.id]);
+
+  React.useEffect(() => {
     if (!isOpen) return;
     const unregisterModal = registerModalOpen();
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -274,6 +280,7 @@ export const PlantDetailModal: React.FC<Props> = ({
                   <img
                     src={currentImage.dataUrl}
                     alt={plant.name}
+                    decoding="async"
                     style={{ objectPosition: currentImage.focusPosition || 'center' }}
                     className="w-full h-full object-cover transition-all"
                   />
@@ -389,6 +396,8 @@ export const PlantDetailModal: React.FC<Props> = ({
                       <img
                         src={img.dataUrl}
                         alt=""
+                        loading="lazy"
+                        decoding="async"
                         style={{ objectPosition: img.focusPosition || 'center' }}
                         className="w-full h-full object-cover"
                       />

@@ -71,7 +71,7 @@ export const PlantCard: React.FC<Props> = ({
   return (
     <div
       onClick={handleCardClick}
-      className="group relative flex flex-col rounded-2xl bg-stone-900 border border-stone-800/90 hover:border-emerald-600/60 transition-all duration-300 overflow-hidden shadow-lg hover:shadow-2xl hover:shadow-emerald-950/20 cursor-pointer text-stone-200"
+      className="group relative flex flex-col rounded-2xl bg-stone-900 border border-stone-800/90 hover:border-emerald-600/60 transition-all duration-300 overflow-hidden shadow-lg hover:shadow-2xl hover:shadow-emerald-950/20 cursor-pointer text-stone-200 [content-visibility:auto] [contain-intrinsic-size:340px]"
     >
       {/* Image Container */}
       <div className="relative aspect-4/3 w-full overflow-hidden bg-stone-950">
@@ -80,6 +80,7 @@ export const PlantCard: React.FC<Props> = ({
             src={coverImage}
             alt={plant.name}
             loading="lazy"
+            decoding="async"
             style={{ objectPosition: focusPos }}
             className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
           />

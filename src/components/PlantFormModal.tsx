@@ -434,7 +434,7 @@ export const PlantFormModal: React.FC<Props> = ({
       const img = new Image();
       img.onload = () => {
         const canvas = document.createElement('canvas');
-        const MAX_DIM = 1000;
+        const MAX_DIM = 800;
         const scale = Math.min(1, MAX_DIM / Math.max(img.width, img.height));
         canvas.width = Math.round(img.width * scale);
         canvas.height = Math.round(img.height * scale);
@@ -442,9 +442,9 @@ export const PlantFormModal: React.FC<Props> = ({
         if (ctx) {
           ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
           // Try webp first for maximum compression, fallback to jpeg
-          let compressed = canvas.toDataURL('image/webp', 0.8);
+          let compressed = canvas.toDataURL('image/webp', 0.74);
           if (!compressed.startsWith('data:image/webp')) {
-            compressed = canvas.toDataURL('image/jpeg', 0.78);
+            compressed = canvas.toDataURL('image/jpeg', 0.72);
           }
           const newImg: PlantImage = {
             id: 'img-' + Date.now() + Math.random().toString(36).substr(2, 4),
