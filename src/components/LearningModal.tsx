@@ -43,18 +43,29 @@ export const LearningModal: React.FC<Props> = ({ isOpen, onClose, plants }) => {
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [quizFinished, setQuizFinished] = useState(false);
 
-  // Filter valid plants that have photos / descriptions
+  // Filter valid plants with names
   const validPlants = useMemo(() => {
     return plants.filter((p) => p && p.name && p.name.trim());
   }, [plants]);
 
+  // Plants with at least one actual image (required for photo-to-name mode)
+  const photoPlants = useMemo(() => {
+    return validPlants.filter(
+      (p) => Array.isArray(p.images) && p.images.some((img) => Boolean(img?.dataUrl && img.dataUrl.trim()))
+    );
+  }, [validPlants]);
+
   // Shuffled plant deck
   const [deck, setDeck] = useState<PlantItem[]>([]);
 
-  // Initialize or reshuffle deck
-  const shuffleDeck = () => {
-    if (validPlants.length === 0) return;
-    const shuffled = [...validPlants].sort(() => Math.random() - 0.5);
+  // Initialize or reshuffle deck for the target mode
+  const shuffleDeck = (targetMode: ModeType | null = selectedMode) => {
+    const source = targetMode === 'flashcard' ? photoPlants : validPlants;
+    if (source.length === 0) {
+      setDeck([]);
+      return;
+    }
+    const shuffled = [...source].sort(() => Math.random() - 0.5);
     setDeck(shuffled);
     setCardIndex(0);
     setIsFlipped(false);
@@ -70,8 +81,9 @@ export const LearningModal: React.FC<Props> = ({ isOpen, onClose, plants }) => {
   };
 
   const handleStartMode = (mode: ModeType) => {
+    if (mode === 'flashcard' && photoPlants.length === 0) return;
     setSelectedMode(mode);
-    shuffleDeck();
+    shuffleDeck(mode);
   };
 
   useEffect(() => {
@@ -244,7 +256,7 @@ export const LearningModal: React.FC<Props> = ({ isOpen, onClose, plants }) => {
                     : '野外圖鑑學習特訓'}
                 </span>
                 <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-900/80 border border-amber-600/60 text-amber-300 font-normal">
-                  共 {validPlants.length} 種植物
+                  共 {selectedMode === 'flashcard' ? photoPlants.length : validPlants.length} 種植物
                 </span>
               </h2>
               <p className="text-xs text-stone-400">
@@ -288,23 +300,29 @@ export const LearningModal: React.FC<Props> = ({ isOpen, onClose, plants }) => {
                 {/* Mode Option 1: Flashcards */}
                 <div
                   onClick={() => handleStartMode('flashcard')}
-                  className="group p-4 sm:p-5 rounded-2xl bg-stone-950 hover:bg-stone-800/80 border border-stone-800 hover:border-amber-500/80 transition-all duration-200 cursor-pointer shadow-lg flex items-center justify-between gap-4"
+                  className={`group p-4 sm:p-5 rounded-2xl bg-stone-950 border transition-all duration-200 shadow-lg flex items-center justify-between gap-4 ${
+                    photoPlants.length > 0
+                      ? 'hover:bg-stone-800/80 border-stone-800 hover:border-amber-500/80 cursor-pointer'
+                      : 'border-stone-800/60 opacity-60 cursor-not-allowed'
+                  }`}
                 >
                   <div className="flex items-start gap-3.5">
                     <div className="w-12 h-12 rounded-2xl bg-amber-950 border border-amber-600/60 flex items-center justify-center text-amber-400 shrink-0 group-hover:scale-105 transition">
                       <Layers className="w-6 h-6" />
                     </div>
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <h3 className="text-base font-bold text-white group-hover:text-amber-300 transition">
                           1. 圖片對應名稱 (字卡記憶)
                         </h3>
                         <span className="text-[10px] px-2 py-0.5 rounded-md bg-amber-950 text-amber-300 border border-amber-700 font-medium">
-                          雙面翻牌
+                          {photoPlants.length > 0 ? `有照片 ${photoPlants.length} 題` : '尚無照片'}
                         </span>
                       </div>
                       <p className="text-xs text-stone-400 mt-1 leading-relaxed">
-                        正面展示清晰植物照片，點擊翻面查看正確名稱、學名、科別、葉部特徵與求生料理。
+                        {photoPlants.length > 0
+                          ? '只納入附有照片的植物，點擊翻面查看正確名稱、學名、科別、葉部特徵與求生料理。'
+                          : '目前沒有附照片的植物紀錄，請先為植物新增照片後即可進行看圖練習。'}
                       </p>
                     </div>
                   </div>
@@ -403,7 +421,7 @@ export const LearningModal: React.FC<Props> = ({ isOpen, onClose, plants }) => {
                   ← 選擇其他模式
                 </button>
                 <button
-                  onClick={shuffleDeck}
+                  onClick={() => shuffleDeck()}
                   className="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-semibold text-xs transition cursor-pointer shadow-lg inline-flex items-center gap-2"
                 >
                   <RotateCw className="w-4 h-4" />
@@ -434,35 +452,44 @@ export const LearningModal: React.FC<Props> = ({ isOpen, onClose, plants }) => {
               >
                 {!isFlipped ? (
                   /* FRONT: Photo + Family + Guess prompt */
-                  <div className="w-full h-[350px] sm:h-[390px] rounded-2xl bg-stone-950 border border-stone-800 hover:border-amber-500/50 shadow-xl overflow-hidden flex flex-col transition-all duration-200">
-                    {currentPlant?.images && currentPlant.images.length > 0 ? (
-                      <div className="relative flex-1 w-full overflow-hidden bg-stone-900">
-                        <img
-                          src={currentPlant.images[0].dataUrl}
-                          alt={currentPlant.name}
-                          className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
-                        />
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/30" />
-                        <div className="absolute top-3 left-3 flex gap-2">
-                          <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-950/90 text-amber-300 border border-amber-600/60 backdrop-blur-md">
-                            {currentPlant.family}
-                          </span>
-                        </div>
-                        <div className="absolute bottom-3 left-3 right-3 text-center">
-                          <div className="inline-flex items-center gap-2 text-stone-200 text-xs font-semibold bg-stone-900/90 px-4 py-2 rounded-xl backdrop-blur-md border border-amber-500/50 shadow-lg">
-                            <RotateCw className="w-4 h-4 text-amber-400 animate-spin" style={{ animationDuration: '4s' }} />
-                            <span>猜猜這是哪種植物？點擊卡片翻看特徵解答</span>
+                  (() => {
+                    const coverImg =
+                      currentPlant?.images?.find((img) => img.isCover && img.dataUrl) ||
+                      currentPlant?.images?.find((img) => Boolean(img?.dataUrl));
+                    return (
+                      <div className="w-full h-[350px] sm:h-[390px] rounded-2xl bg-stone-950 border border-stone-800 hover:border-amber-500/50 shadow-xl overflow-hidden flex flex-col transition-all duration-200">
+                        {coverImg ? (
+                          <div className="relative flex-1 w-full overflow-hidden bg-stone-900">
+                            <img
+                              src={coverImg.dataUrl}
+                              alt={currentPlant.name}
+                              referrerPolicy="no-referrer"
+                              style={{ objectPosition: coverImg.focusPosition || 'center' }}
+                              className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                            />
+                            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/30" />
+                            <div className="absolute top-3 left-3 flex gap-2">
+                              <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-950/90 text-amber-300 border border-amber-600/60 backdrop-blur-md">
+                                {currentPlant.family}
+                              </span>
+                            </div>
+                            <div className="absolute bottom-3 left-3 right-3 text-center">
+                              <div className="inline-flex items-center gap-2 text-stone-200 text-xs font-semibold bg-stone-900/90 px-4 py-2 rounded-xl backdrop-blur-md border border-amber-500/50 shadow-lg">
+                                <RotateCw className="w-4 h-4 text-amber-400 animate-spin" style={{ animationDuration: '4s' }} />
+                                <span>猜猜這是哪種植物？點擊卡片翻看特徵解答</span>
+                              </div>
+                            </div>
                           </div>
-                        </div>
+                        ) : (
+                          <div className="flex-1 flex flex-col items-center justify-center p-6 text-center bg-stone-900/80">
+                            <Layers className="w-12 h-12 text-stone-600 mb-2" />
+                            <span className="text-sm font-semibold text-stone-300">{currentPlant?.family}</span>
+                            <span className="text-xs text-stone-500 mt-1">無照片 · 點擊卡片翻面看特徵與答案</span>
+                          </div>
+                        )}
                       </div>
-                    ) : (
-                      <div className="flex-1 flex flex-col items-center justify-center p-6 text-center bg-stone-900/80">
-                        <Layers className="w-12 h-12 text-stone-600 mb-2" />
-                        <span className="text-sm font-semibold text-stone-300">{currentPlant?.family}</span>
-                        <span className="text-xs text-stone-500 mt-1">無照片 · 點擊卡片翻面看特徵與答案</span>
-                      </div>
-                    )}
-                  </div>
+                    );
+                  })()
                 ) : (
                   /* BACK: Complete Botanical Answer & Characteristics */
                   <div className="w-full h-[350px] sm:h-[390px] rounded-2xl bg-stone-900 border border-emerald-500/80 p-5 shadow-2xl overflow-y-auto flex flex-col justify-between text-left transition-all duration-200 animate-in fade-in zoom-in-95">

@@ -1,8 +1,9 @@
 import React from 'react';
 import { PlantItem, ToxicityLevel } from '../types/plant';
-import { Star, Flame, Zap, Mountain, AlertCircle, ShieldCheck, Heart, Edit3, Trash2, Sprout, Ban } from 'lucide-react';
+import { Flame, Zap, Mountain, AlertCircle, ShieldCheck, Heart, Edit3, Trash2, Sprout, Ban, Check } from 'lucide-react';
 
 import { isAnyModalActive } from '../utils/modalGuard';
+import { useLongPress } from '../hooks/useLongPress';
 
 interface Props {
   plant: PlantItem;
@@ -10,6 +11,10 @@ interface Props {
   onEdit: (plant: PlantItem) => void;
   onDelete: (id: string) => void;
   onToggleFavorite: (plant: PlantItem) => void;
+  isSelectedForCompare?: boolean;
+  isCompareMode?: boolean;
+  onToggleCompare?: (plant: PlantItem) => void;
+  onLongPressCompare?: (plant: PlantItem) => void;
 }
 
 export const PlantCard: React.FC<Props> = ({
@@ -18,20 +23,37 @@ export const PlantCard: React.FC<Props> = ({
   onEdit,
   onDelete,
   onToggleFavorite,
+  isSelectedForCompare = false,
+  isCompareMode = false,
+  onToggleCompare,
+  onLongPressCompare,
 }) => {
   const coverImgObj = plant.images.find((img) => img.isCover) || plant.images[0];
   const coverImage = coverImgObj?.dataUrl;
   const focusPos = coverImgObj?.focusPosition || 'center';
 
-  const handleCardClick = (e: React.MouseEvent) => {
-    // If any modal is currently open or was dismissed in the last 600ms, swallow the ghost click completely
-    if (isAnyModalActive()) {
-      e.preventDefault();
-      e.stopPropagation();
-      return;
-    }
-    onSelect(plant);
-  };
+  const longPressHandlers = useLongPress({
+    onLongPress: () => {
+      if (onLongPressCompare) {
+        onLongPressCompare(plant);
+      } else {
+        onToggleCompare?.(plant);
+      }
+    },
+    onClick: (e) => {
+      // If any modal is currently open or was dismissed in the last 600ms, swallow the ghost click completely
+      if (isAnyModalActive()) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      if (isCompareMode && onToggleCompare) {
+        onToggleCompare(plant);
+        return;
+      }
+      onSelect(plant);
+    },
+  });
 
   const renderToxicityBadge = (level: ToxicityLevel) => {
     switch (level) {
@@ -70,8 +92,12 @@ export const PlantCard: React.FC<Props> = ({
 
   return (
     <div
-      onClick={handleCardClick}
-      className="group relative flex flex-col rounded-2xl bg-stone-900 border border-stone-800/90 hover:border-emerald-600/60 transition-all duration-300 overflow-hidden shadow-lg hover:shadow-2xl hover:shadow-emerald-950/20 cursor-pointer text-stone-200 [content-visibility:auto] [contain-intrinsic-size:340px]"
+      {...longPressHandlers}
+      className={`group relative flex flex-col rounded-2xl bg-stone-900 border transition-all duration-200 overflow-hidden shadow-lg cursor-pointer text-stone-200 select-none [content-visibility:auto] [contain-intrinsic-size:340px] ${
+        isSelectedForCompare
+          ? 'border-emerald-400 ring-2 ring-emerald-500/40 shadow-emerald-950/40'
+          : 'border-stone-800/90 hover:border-emerald-600/60 hover:shadow-2xl hover:shadow-emerald-950/20'
+      }`}
     >
       {/* Image Container */}
       <div className="relative aspect-4/3 w-full overflow-hidden bg-stone-950">
@@ -115,21 +141,33 @@ export const PlantCard: React.FC<Props> = ({
             )}
           </div>
 
-          {/* Favorite button */}
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggleFavorite(plant);
-            }}
-            aria-label={plant.isFavorite ? '取消收藏' : '加入收藏'}
-            className="pointer-events-auto p-1.5 rounded-full bg-stone-950/70 hover:bg-stone-900 text-stone-300 hover:text-amber-400 border border-stone-800 backdrop-blur-md transition shadow"
-          >
-            <Heart
-              className={`w-4 h-4 transition ${
-                plant.isFavorite ? 'fill-amber-400 text-amber-400' : 'text-stone-300'
+          {isCompareMode ? (
+            <div
+              className={`w-6 h-6 rounded-full border flex items-center justify-center shadow backdrop-blur-md transition ${
+                isSelectedForCompare
+                  ? 'bg-emerald-500 border-emerald-300 text-stone-950'
+                  : 'bg-stone-950/75 border-stone-500 text-transparent'
               }`}
-            />
-          </button>
+              aria-hidden="true"
+            >
+              <Check className="w-3.5 h-3.5 stroke-[3]" />
+            </div>
+          ) : (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleFavorite(plant);
+              }}
+              aria-label={plant.isFavorite ? '取消收藏' : '加入收藏'}
+              className="pointer-events-auto p-1.5 rounded-full bg-stone-950/70 hover:bg-stone-900 text-stone-300 hover:text-amber-400 border border-stone-800 backdrop-blur-md transition shadow"
+            >
+              <Heart
+                className={`w-4 h-4 transition ${
+                  plant.isFavorite ? 'fill-amber-400 text-amber-400' : 'text-stone-300'
+                }`}
+              />
+            </button>
+          )}
         </div>
 
         {/* Bottom overlay in image: plant name & scientific name */}

@@ -20,6 +20,7 @@ import {
   ChevronRight,
   Share2,
   Ban,
+  GitCompare,
 } from 'lucide-react';
 
 interface Props {
@@ -30,6 +31,8 @@ interface Props {
   onDelete: (id: string) => void;
   onToggleFavorite: (plant: PlantItem) => void;
   onSave?: (plant: PlantItem) => void;
+  isCompared?: boolean;
+  onToggleCompare?: (plant: PlantItem) => void;
 }
 
 export const PlantDetailModal: React.FC<Props> = ({
@@ -40,6 +43,8 @@ export const PlantDetailModal: React.FC<Props> = ({
   onDelete,
   onToggleFavorite,
   onSave,
+  isCompared = false,
+  onToggleCompare,
 }) => {
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [copiedShare, setCopiedShare] = useState(false);
@@ -214,6 +219,22 @@ export const PlantDetailModal: React.FC<Props> = ({
           </div>
 
           <div className="flex items-center gap-1.5">
+            {onToggleCompare && (
+              <button
+                type="button"
+                onClick={() => onToggleCompare(plant)}
+                aria-label={isCompared ? '移出比對清單' : '加入比對清單'}
+                className={`p-2 rounded-xl transition cursor-pointer flex items-center gap-1 text-xs font-medium ${
+                  isCompared
+                    ? 'bg-emerald-600/20 text-emerald-300 border border-emerald-500/50'
+                    : 'text-stone-300 hover:text-emerald-400 hover:bg-stone-800'
+                }`}
+                title={isCompared ? '移出比對' : '加入比對'}
+              >
+                <GitCompare className="w-4 h-4" />
+                <span className="hidden sm:inline">{isCompared ? '已選比對' : '比對'}</span>
+              </button>
+            )}
             <button
               onClick={() => onToggleFavorite(plant)}
               aria-label={plant.isFavorite ? '取消收藏' : '加入收藏'}

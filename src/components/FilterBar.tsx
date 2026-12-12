@@ -15,6 +15,7 @@ import {
   Sparkles,
   LayoutGrid,
   List,
+  GitCompare,
 } from 'lucide-react';
 import { PlantFilterOptions, PlantItem } from '../types/plant';
 
@@ -25,6 +26,9 @@ interface Props {
   filteredCount: number;
   viewMode: 'grid' | 'list';
   onViewModeChange: (mode: 'grid' | 'list') => void;
+  isCompareMode?: boolean;
+  compareCount?: number;
+  onToggleCompareMode?: () => void;
 }
 
 export const FilterBar: React.FC<Props> = ({
@@ -34,6 +38,9 @@ export const FilterBar: React.FC<Props> = ({
   filteredCount,
   viewMode,
   onViewModeChange,
+  isCompareMode = false,
+  compareCount = 0,
+  onToggleCompareMode,
 }) => {
   const [showAdvancedDesktop, setShowAdvancedDesktop] = useState(false);
   const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
@@ -227,6 +234,29 @@ export const FilterBar: React.FC<Props> = ({
             <span className="hidden md:inline">卡片</span>
           </button>
         </div>
+
+        {/* Compare Mode Trigger Button */}
+        {onToggleCompareMode && (
+          <button
+            type="button"
+            onClick={onToggleCompareMode}
+            className={`p-2 sm:px-2.5 sm:py-2 rounded-xl border text-xs font-semibold flex items-center gap-1 transition cursor-pointer whitespace-nowrap shrink-0 ${
+              isCompareMode
+                ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
+                : 'bg-stone-900 border-stone-800 text-stone-300 hover:text-white hover:bg-stone-800'
+            }`}
+            title="比對模式（也可長按植物項目加入比對）"
+            aria-label="比對模式"
+          >
+            <GitCompare className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">比對</span>
+            {compareCount > 0 && (
+              <span className="text-[10px] font-mono tabular-nums px-1 rounded bg-black/25">
+                {compareCount}
+              </span>
+            )}
+          </button>
+        )}
 
         {/* Mobile: Filter & Sort Drawer Button (< sm) */}
         <button

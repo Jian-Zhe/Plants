@@ -16,6 +16,7 @@ import { PlantCard } from './components/PlantCard';
 import { PlantListView } from './components/PlantListView';
 import { PlantDetailModal } from './components/PlantDetailModal';
 import { PlantFormModal } from './components/PlantFormModal';
+import { PlantCompareModal } from './components/PlantCompareModal';
 import { BackupModal } from './components/BackupModal';
 import { LearningModal } from './components/LearningModal';
 import { AISettingsModal } from './components/AISettingsModal';
@@ -26,7 +27,8 @@ import {
   Sprout,
   Plus,
   RotateCcw,
-  Sparkles,
+  GitCompare,
+  X,
 } from 'lucide-react';
 
 export default function App() {
@@ -60,6 +62,9 @@ export default function App() {
     return 'grid';
   });
   const [visibleCount, setVisibleCount] = useState(40);
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [isCompareMode, setIsCompareMode] = useState(false);
+  const [isCompareModalOpen, setIsCompareModalOpen] = useState(false);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
   // Filter State
@@ -262,6 +267,64 @@ export default function App() {
     }
   };
 
+  // Compare Selection Handlers
+  const MAX_COMPARE_PLANTS = 4;
+
+  const handleToggleCompare = (plant: PlantItem) => {
+    setCompareIds((prev) => {
+      if (prev.includes(plant.id)) {
+        const next = prev.filter((id) => id !== plant.id);
+        return next;
+      }
+      if (prev.length >= MAX_COMPARE_PLANTS) {
+        showToast(`最多同時比對 ${MAX_COMPARE_PLANTS} 種植物，請先移出其中一筆`);
+        return prev;
+      }
+      if (!isCompareMode) {
+        setIsCompareMode(true);
+      }
+      return [...prev, plant.id];
+    });
+  };
+
+  const handleLongPressCompare = (plant: PlantItem) => {
+    setIsCompareMode(true);
+    setCompareIds((prev) => {
+      if (prev.includes(plant.id)) {
+        return prev.filter((id) => id !== plant.id);
+      }
+      if (prev.length >= MAX_COMPARE_PLANTS) {
+        showToast(`最多同時比對 ${MAX_COMPARE_PLANTS} 種植物`);
+        return prev;
+      }
+      const next = [...prev, plant.id];
+      if (next.length === 1) {
+        showToast(`已加入「${plant.name}」，請點選其他植物開始比對`);
+      }
+      return next;
+    });
+  };
+
+  const handleClearCompare = () => {
+    setCompareIds([]);
+    setIsCompareMode(false);
+    setIsCompareModalOpen(false);
+  };
+
+  const handleToggleCompareMode = () => {
+    if (isCompareMode) {
+      handleClearCompare();
+    } else {
+      setIsCompareMode(true);
+      showToast('已開啟比對選取模式：點選想比較的植物');
+    }
+  };
+
+  const comparePlants = useMemo(() => {
+    const map = new Map(plants.map((p) => [p.id, p]));
+    return compareIds.map((id) => map.get(id)).filter((p): p is PlantItem => Boolean(p));
+  }, [plants, compareIds]);
+
   // Filter and Sort Pipeline
   const filteredPlants = useMemo(() => {
     return plants
@@ -447,6 +510,9 @@ export default function App() {
           filteredCount={filteredPlants.length}
           viewMode={viewMode}
           onViewModeChange={setViewMode}
+          isCompareMode={isCompareMode}
+          compareCount={compareIds.length}
+          onToggleCompareMode={handleToggleCompareMode}
         />
 
         {/* Main Content Area */}
@@ -539,15 +605,19 @@ export default function App() {
               }}
               onDelete={handleDeletePlant}
               onToggleFavorite={handleToggleFavorite}
+              compareIds={compareIds}
+              isCompareMode={isCompareMode}
+              onToggleCompare={handleToggleCompare}
+              onLongPressCompare={handleLongPressCompare}
             />
-            {visibleCount < filteredPlants.length && (
+            {visibleCount < orderedPlants.length && (
               <div ref={loadMoreRef} className="pt-3 flex justify-center">
                 <button
                   type="button"
-                  onClick={() => setVisibleCount((prev) => Math.min(filteredPlants.length, prev + batchSize))}
+                  onClick={() => setVisibleCount((prev) => Math.min(orderedPlants.length, prev + batchSize))}
                   className="px-4 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-xs text-stone-300 transition cursor-pointer"
                 >
-                  載入更多植物（還有 {filteredPlants.length - visibleCount} 筆）
+                  載入更多植物（還有 {orderedPlants.length - visibleCount} 筆）
                 </button>
               </div>
             )}
@@ -567,17 +637,21 @@ export default function App() {
                   }}
                   onDelete={handleDeletePlant}
                   onToggleFavorite={handleToggleFavorite}
+                  isSelectedForCompare={compareIds.includes(plant.id)}
+                  isCompareMode={isCompareMode}
+                  onToggleCompare={handleToggleCompare}
+                  onLongPressCompare={handleLongPressCompare}
                 />
               ))}
             </div>
-            {visibleCount < filteredPlants.length && (
+            {visibleCount < orderedPlants.length && (
               <div ref={loadMoreRef} className="pt-3 flex justify-center">
                 <button
                   type="button"
-                  onClick={() => setVisibleCount((prev) => Math.min(filteredPlants.length, prev + batchSize))}
+                  onClick={() => setVisibleCount((prev) => Math.min(orderedPlants.length, prev + batchSize))}
                   className="px-4 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-xs text-stone-300 transition cursor-pointer"
                 >
-                  載入更多植物（還有 {filteredPlants.length - visibleCount} 筆）
+                  載入更多植物（還有 {orderedPlants.length - visibleCount} 筆）
                 </button>
               </div>
             )}
@@ -585,8 +659,63 @@ export default function App() {
         )}
       </main>
 
+      {/* Floating Compare Basket Bar */}
+      {isCompareMode && (
+        <div className="fixed bottom-4 left-3 right-3 sm:left-1/2 sm:-translate-x-1/2 sm:max-w-2xl z-40 rounded-2xl bg-stone-900/95 border border-emerald-500/60 shadow-2xl shadow-black/80 backdrop-blur-md px-3 py-2.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto scrollbar-none">
+            {comparePlants.length === 0 ? (
+              <span className="text-xs text-stone-400 px-1 truncate">
+                點選植物加入比對（最多 4 種）
+              </span>
+            ) : (
+              comparePlants.map((p) => (
+                <span
+                  key={p.id}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-950/90 border border-emerald-700/60 text-xs text-emerald-200 shrink-0"
+                >
+                  <span className="max-w-[84px] truncate font-medium">{p.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleCompare(p)}
+                    aria-label={`移出 ${p.name}`}
+                    className="text-emerald-400 hover:text-white cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              ))
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleClearCompare}
+              className="px-2.5 py-2 rounded-xl text-xs font-medium text-stone-400 hover:text-white hover:bg-stone-800 transition cursor-pointer whitespace-nowrap"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              disabled={comparePlants.length < 2}
+              onClick={() => setIsCompareModalOpen(true)}
+              className={`px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition whitespace-nowrap ${
+                comparePlants.length >= 2
+                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm cursor-pointer'
+                  : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+              }`}
+            >
+              <GitCompare className="w-3.5 h-3.5" />
+              <span>
+                {comparePlants.length < 2 ? `再選 ${2 - comparePlants.length} 種` : `比對 (${comparePlants.length})`}
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Floating Action Button for Adding Plant (Desktop & Mobile) */}
-      <div className="fixed bottom-6 right-6 z-40">
+      <div className={`fixed right-6 z-30 transition-all ${isCompareMode ? 'bottom-20 sm:bottom-6' : 'bottom-6'}`}>
         <button
           onClick={() => {
             setEditingPlant(null);
@@ -614,6 +743,23 @@ export default function App() {
         onDelete={handleDeletePlant}
         onToggleFavorite={handleToggleFavorite}
         onSave={handleSavePlant}
+        isCompared={selectedPlant ? compareIds.includes(selectedPlant.id) : false}
+        onToggleCompare={handleToggleCompare}
+      />
+
+      <PlantCompareModal
+        plants={comparePlants}
+        isOpen={isCompareModalOpen}
+        onClose={() => setIsCompareModalOpen(false)}
+        onRemovePlant={(id) => {
+          setCompareIds((prev) => {
+            const next = prev.filter((item) => item !== id);
+            if (next.length === 0) setIsCompareMode(false);
+            return next;
+          });
+        }}
+        onClearAll={handleClearCompare}
+        onSelectPlantDetail={(plant) => setSelectedPlant(plant)}
       />
 
       <PlantFormModal
